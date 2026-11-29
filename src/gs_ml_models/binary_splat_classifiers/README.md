@@ -21,4 +21,4 @@ should be exposed:
 
 Add optional methods here to keep their interfaces consistent across models.
 
-- `predict_extra(X)` returns any additional model output beyond the four predictions. Its output may be a NumPy array, Torch tensor, or a regular Python object.
+- `predict_extra(X)` returns any additional model output beyond the prediction. Its output may be a NumPy array, Torch tensor, or a regular Python object.
