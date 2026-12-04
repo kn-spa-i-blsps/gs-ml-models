@@ -46,6 +46,12 @@ class BasicSampler(base.SamplerBase):
             keep_rejected: bool = False,
             max_attempts: Optional[int] = None
     ) -> base.SamplerResult:
+        if n < 0:
+            raise ValueError(f'n must be >= 0 ({n} given).');
+
+        if max_attempts <= 0:
+            raise ValueError(f'max_attempts must be > 0 ({max_attempts} given)')
+
         if max_attempts is None:
             max_attempts = 20 * n
 
