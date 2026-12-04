@@ -2,7 +2,8 @@ import numpy as np
 import torch
 
 from abc import ABC, abstractmethod
-from typing import Any, Optional, Callable, Protocol
+from collections.abc import Callable
+from typing import Any, Optional, Protocol
 from dataclasses import dataclass, field
 
 Image = Prediction = np.ndarray | torch.Tensor
