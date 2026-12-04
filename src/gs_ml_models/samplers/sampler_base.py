@@ -7,10 +7,11 @@ from typing import Any, Optional, Protocol
 from dataclasses import dataclass, field
 
 Image = Prediction = np.ndarray | torch.Tensor
+Metadata = dict[str, Any]
 
 # Our generator's type. A callable which returns the image data (either as
 # a numpy array or as a torch tensor) and a dictionary with the metadata.
-ImageGenerator = Callable[[], tuple[Image, dict[str, any]]]
+ImageGenerator = Callable[[], tuple[Image, Metadata]]
 
 # The type for our classification model.
 class Classifier(Protocol):
@@ -20,18 +21,18 @@ class Classifier(Protocol):
 
 
 @dataclass
-class SampleImage:
+class SampleItem:
     image: Any
     is_good: bool
-    metadata: dict[str, Any] = field(default_factory=dict)
+    metadata: Metadata = field(default_factory=dict)
     rejection_reason: Optional[dict[str, Any]] = None
 
 @dataclass
 class SamplerResult:
     total_generated : int
 
-    good_images: list[SampleImage] = field(default_factory=list)
-    rejected_images: list[SampleImage] = field(default_factory=list)
+    good_images: list[SampleItem] = field(default_factory=list)
+    rejected_images: list[SampleItem] = field(default_factory=list)
 
     @property
     def generated_count(self) -> int:
