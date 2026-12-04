@@ -11,6 +11,7 @@ Metadata = dict[str, Any]
 
 # Our generator's type. A callable which returns the image data (either as
 # a numpy array or as a torch tensor) and a dictionary with the metadata.
+# The returned image should be of the shape (3, H, W).
 ImageGenerator = Callable[[], tuple[Image, Metadata]]
 
 # The type for our classification model.

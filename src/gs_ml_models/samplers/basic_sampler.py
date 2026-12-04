@@ -2,7 +2,28 @@ import sampler_base as base
 from .. import image_adapter
 
 import torch
-from typing import Optional, Any
+from typing import Optional, Literal
+
+# Possible modes for image resizing.
+Modes = Literal['stretch', 'crop', 'pad']
+
+# Prepares a single image for prediction by the model (converts it to a tensor
+# and resizes it to the standard size).
+def _prepare_image(raw_image: base.Image, mode: Modes) -> torch.Tensor:
+    prepared_image = torch.as_tensor(raw_image).detach().cpu()
+
+    if raw_image.ndim != 3 or raw_image.shape[0] != 3:
+        raise ValueError('Expected image of shape (3, H, W), got '
+                            f'{tuple(raw_image.shape)} instead.')
+
+    if (prepared_image[1:].shape != image_adapter.STANDARD_SIZE or 
+        prepared_image.dtype != torch.float32):
+
+        prepared_image = image_adapter.to_standard_size(prepared_image, 
+                                                        mode=mode,
+                                                        to_float=True)
+
+    return prepared_image
 
 class BasicSampler(base.SamplerBase):
     def __init__(
@@ -11,11 +32,13 @@ class BasicSampler(base.SamplerBase):
         model: base.Classifier,
         threshold: float = 0.5,
         batch_size: int = 16,
+        resize_mode: Modes = 'stretch'
     ):
         super().__init__(generator, model)
 
         self.threshold = threshold
         self.batch_size = batch_size
+        self.resize_mode = resize_mode
 
     def sample(
             self,
@@ -32,15 +55,15 @@ class BasicSampler(base.SamplerBase):
 
         while len(good_images) < n and total_generated < max_attempts:
             current_batch_size = min(self.batch_size, max_attempts - total_generated)
-            raw_images: list[base.Image] = []
+            images: list[base.Image] = []
             metas: list[base.Metadata] = []
             
             for i in range(current_batch_size):
                 image, metadata = self.generator()
-                raw_images.append(image)
+                images.append(_prepare_image(image, self.resize_mode))
                 metas.append(metadata)
 
-            batch = torch.stack(raw_images)
+            batch = torch.stack(images, dim=0)
             batch = image_adapter.to_standard_size(batch)
 
             scores = self.model.predict(batch)
@@ -51,11 +74,14 @@ class BasicSampler(base.SamplerBase):
                                  f'{scores.shape[0]} when {current_batch_size}'
                                  f' was expected).');
 
-            for image, meta, score in raw_images, metas, scores:
+            for image, meta, score in zip(images, metas, scores):
                 total_generated += 1
 
                 if score >= self.threshold:
                     good_images.append(base.SampleItem(image, True, meta))
+
+                    if len(good_images) == n:
+                        break
                 elif keep_rejected:
                     rejected_images.append(base.SampleItem(image, False, meta))
 
