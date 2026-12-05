@@ -4,7 +4,7 @@ import torch
 
 from gs_ml_models.image_adapter import STANDARD_SIZE
 from gs_ml_models.samplers.basic_sampler.basic_sampler import BasicSampler
-from gs_ml_models.samplers.basic_sampler.test.mocks import MockGenerator, MockClassifier
+from tests.sampler_tests.mocks import MockGenerator, MockClassifier
 
 class TestBasicSampler:
     @pytest.mark.parametrize('bad_batch_size', [0, -1])
