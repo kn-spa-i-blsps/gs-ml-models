@@ -16,10 +16,7 @@ ImageGenerator = Callable[[], tuple[Image, Metadata]]
 
 # The type for our classification model.
 class Classifier(Protocol):
-    @abstractmethod
-    def predict(self, X: Image) -> Prediction:
-        raise NotImplementedError
-
+    def predict(self, X: Image) -> Prediction: ...
 
 @dataclass
 class SampleItem:
