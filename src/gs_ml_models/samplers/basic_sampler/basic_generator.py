@@ -6,8 +6,10 @@ import torch
 import numpy as np
 from typing import Protocol, Any, Optional
 
+BLACK = (0.0, 0.0, 0.0)
+
 class SplatRenderer(Protocol):
-    splats = dict[str, torch.Tensor]
+    splats: dict[str, torch.Tensor]
     
     def render(
             self, 
@@ -15,7 +17,7 @@ class SplatRenderer(Protocol):
             K: Any, 
             width: int, 
             height: int, 
-            bg_color: tuple[float, float, float] = (1.0, 0.0, 1.0)
+            bg_color: tuple[float, float, float] = ...
         ) -> torch.Tensor: ...
 
 class BasicGenerator():
@@ -116,15 +118,15 @@ class BasicGenerator():
             min_distance_ratio: float = 0.15,
             max_distance_ratio: float = 0.5,
             camera_jitter_ratio: float = 0.05,
-            bg_color: tuple[float, float, float] = (0.0, 0.0, 0.0),
+            bg_color: tuple[float, float, float] = BLACK,
             under_water_render: bool = False,
             seed: Optional[int] = None,
-    ) -> base.Image:
+    ):
 
         if width <= 0 or height <= 0:
             raise ValueError(f'Invalid render size ({width} x {height})')
 
-        if fov_deg < 0.0 or fov_deg > 180.0:
+        if fov_deg <= 0.0 or fov_deg >= 180.0:
             raise ValueError(f'fov_deg must be between 0 and 180 '
                              f'({fov_deg} provided)')
 
@@ -139,6 +141,10 @@ class BasicGenerator():
         if min_distance_ratio > max_distance_ratio:
             raise ValueError('min_distance_ratio must be lower or equal to' 
                              ' max_distance_ratio')
+
+        if camera_jitter_ratio < 0.0:
+            raise ValueError('camera_jitter_ratio must be positive ('
+                             f'{camera_jitter_ratio} provided)')
 
         self.renderer = renderer
         self.height = height
@@ -172,7 +178,7 @@ class BasicGenerator():
         self.K = self._build_intrinsics(self.width, self.height, self.fov_deg)
 
         # Get the COLMAP camera positions, if available.
-        cams = getattr(renderer, "dataset_cameras", None)
+        cams = getattr(renderer, 'dataset_cameras', None)
         self.dataset_cameras = (
             np.asarray(cams, dtype=np.float32)
             if cams is not None and len(cams) > 0
@@ -185,23 +191,23 @@ class BasicGenerator():
         with torch.no_grad():
             if (
                 self.under_water_render and
-                hasattr(self.renderer, 'underwater_render') and
+                hasattr(self.renderer, 'render_underwater') and
                 getattr(self.renderer, 'water_renderer', None) is not None
             ):
                 img_hwc = self.renderer.render_underwater(
                     c2w, self.K, self.width, self.height
                 )
             else:
-                img_hws = self.renderer.render(
-                    c2w, self.K, self.width, self.height
+                img_hwc = self.renderer.render(
+                    c2w, self.K, self.width, self.height, self.bg_color
                 )
 
-            # (H, W, 3) -> (3, H, W), because the image generator contract
-            # requires as to return an image in the (3, H, W) shape.
-            img_chw = (
-                torch.as_tensor(img_hwc, dtype=torch.float32).permute(2, 0, 1).contiguous()
-            )
+        # (H, W, 3) -> (3, H, W), because the image generator contract
+        # requires as to return an image in the (3, H, W) shape.
+        img_chw = (
+            torch.as_tensor(img_hwc, dtype=torch.float32).permute(2, 0, 1).contiguous()
+        )
 
-            metadata = {'c2w': c2w, 'K': self.K, 'tagret': target}
+        metadata = {'c2w': c2w, 'K': self.K, 'target': target}
 
-            return img_chw, metadata
+        return img_chw, metadata

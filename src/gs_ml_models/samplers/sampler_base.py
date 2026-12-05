@@ -9,11 +9,6 @@ from dataclasses import dataclass, field
 Image = Prediction = np.ndarray | torch.Tensor
 Metadata = dict[str, Any]
 
-# Our generator's type. A callable which returns the image data (either as
-# a numpy array or as a torch tensor) and a dictionary with the metadata.
-# The returned image should be of the shape (3, H, W).
-ImageGenerator = Callable[[], tuple[Image, Metadata]]
-
 # The type for our classification model.
 class Classifier(Protocol):
     def predict(self, X: Image) -> Prediction: ...
@@ -44,8 +39,7 @@ class SamplerResult:
         return float(len(self.good_images)) / float(self.total_generated)
 
 class SamplerBase(ABC):
-    def __init__(self, generator: ImageGenerator, model: Classifier):
-        self.generator = generator
+    def __init__(self, model: Classifier):
         self.model = model
 
     # Returns a SamplerResult containing up to n good images.
@@ -54,6 +48,5 @@ class SamplerBase(ABC):
         self, 
         n : int, 
         keep_rejected : bool = False,
-        **kwargs
     ) -> SamplerResult:
         pass

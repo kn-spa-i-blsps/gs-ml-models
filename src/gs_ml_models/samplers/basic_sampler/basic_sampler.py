@@ -2,10 +2,15 @@ from gs_ml_models import image_adapter
 from gs_ml_models.samplers import sampler_base as base
 
 import torch
-from typing import Optional, Literal
+from typing import Optional, Literal, Callable
 
 # Possible modes for image resizing.
 Modes = Literal['stretch', 'crop', 'pad']
+
+# Our generator's type. A callable which returns the image data (either as
+# a numpy array or as a torch tensor) and a dictionary with the metadata.
+# The returned image should be of the shape (3, H, W).
+ImageGenerator = Callable[[], tuple[base.Image, base.Metadata]]
 
 # Prepares a single image for prediction by the model (converts it to a tensor
 # and resizes it to the standard size).
@@ -28,14 +33,19 @@ def _prepare_image(raw_image: base.Image, mode: Modes) -> torch.Tensor:
 class BasicSampler(base.SamplerBase):
     def __init__(
         self,
-        generator: base.ImageGenerator,
+        generator: ImageGenerator,
         model: base.Classifier,
         threshold: float = 0.5,
         batch_size: int = 16,
         resize_mode: Modes = 'stretch'
     ):
-        super().__init__(generator, model)
+        super().__init__(model)
 
+        if (batch_size <= 0):
+            raise ValueError(f'batch_size must be positive ({batch_size}'
+                             ' provided)')
+
+        self.generator = generator
         self.threshold = threshold
         self.batch_size = batch_size
         self.resize_mode = resize_mode
@@ -47,13 +57,12 @@ class BasicSampler(base.SamplerBase):
             max_attempts: Optional[int] = None
     ) -> base.SamplerResult:
         if n < 0:
-            raise ValueError(f'n must be >= 0 ({n} given).');
-
-        if max_attempts <= 0:
-            raise ValueError(f'max_attempts must be > 0 ({max_attempts} given)')
+            raise ValueError(f'n must be >= 0 ({n} given).')
 
         if max_attempts is None:
             max_attempts = 20 * n
+        elif max_attempts <= 0:
+            raise ValueError(f'max_attempts must be > 0 ({max_attempts} given)')
 
         total_generated = 0
         good_images: list[base.SampleItem] = []
