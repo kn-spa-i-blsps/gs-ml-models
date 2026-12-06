@@ -4,7 +4,7 @@
 Each sampler should inherit from the `SamplerBase` abstract base class.
 - `SamplerBase(model)` 
    - `model` - a classifier scoring `(B, 3, H, W)` batches. Must implement the `Classifier` protocol.
--  `sample(n, keep_rejected)` - returns a `SamplerResult` containing up to `n` good images. If `keep_rejected` is `True`, the returned result must also contain the rejected images; otherwise, they should be omitted.
+-  `sample(n, keep_rejected=False)` - returns a `SamplerResult` containing up to `n` good images. If `keep_rejected` is `True`, the returned result must also contain the rejected images; otherwise, they should be omitted.
 
 ## Classifier
 An interface for any classifier used to score batches of candidate images.

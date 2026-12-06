@@ -1,18 +1,18 @@
 # Basic sampler
 ## BasicSampler
 An implementation of a basic rejection sampler.
-- `BasicSampler(generator, model, threshold, batch_size, resize_mode)`
-    - `generator` - a callable producing `(image, generator)` pairs with `(3, H, W)` images.
+- `BasicSampler(generator, model, threshold=0.5, batch_size=16, resize_mode='stretch')`
+    - `generator` - a callable producing `(image, metadata)` pairs with `(3, H, W)` images.
     - `model` - a classifier accepting a batch tensor of shape `(B, 3, H, W)` that returns per-image quality scores convertible to a 1D tensor of length `B`.
     - `threshold` - the acceptance threshold that an image's quality must be higher or equal to in order to be classified as a good image.
     - `batch_size` - maximum number of images scored per `model.predict()` call.
     - `resize_mode` - resizing strategy passed to `image_adapter.to_standard_size()` used to resize images of non-standard size (`'stretch'`, `'crop'` or `'pad'`).
-- `sample(n, keep_rejected, max_attempts)`
-    - `max_attempts` - an upper bound on the amount of images generated and evaluated.
+- `sample(n, keep_rejected=False, max_attempts=None)`
+    - `max_attempts` - an upper bound on the amount of images generated and evaluated. If `max_attempts` is `None`, it gets set to `20 * n` by default.
 
 ## BasicGenerator
 A psuedo-random generator that creates random views from a `SplatRenderer`.
-- `BasicGenerator(renderer, height, width, fov_deg, k_target_gaussians, min_distance_ratio, max_distance_ratio, camera_jitter_ratio, bg_color, under_water_render, seed)`
+- `BasicGenerator(renderer, *, height=480, width=640, fov_deg=60.0, k_target_gaussians=3, min_distance_ratio=0.15, max_distance_ratio=0.5, camera_jitter_ratio=0.05, bg_color=(0.0, 0.0, 0.0), under_water_render=False, seed=None)`
     - `renderer` - an implementation of `SplatRenderer`.
     - `height` - the height of the output image.
     - `width` - the width of the output image.
@@ -20,7 +20,7 @@ A psuedo-random generator that creates random views from a `SplatRenderer`.
     - `k_target_gaussians` - number of gaussian ceters averaged to compute the look-at target.
     - `min_distance_ratio` - minimum sphere-sampling distance as a fraction of `scene_diameter`.
     - `max_distance_ratio` - maximum sphere-sampling distance as a fraction of `scene_diameter`.
-    - `camera-jitter-ratio` - standard deviation of isotropic Gaussian jitter around `dataset_cameras` as a fraction of `scene_diameter`, when `dataset_cameras` are provided by the renderer.
+    - `camera_jitter_ratio` - standard deviation of isotropic Gaussian jitter around `dataset_cameras` as a fraction of `scene_diameter`, when `dataset_cameras` are provided by the renderer.
     - `bg_color` - `(R, G, B)` background color in `[0.0, 1.0]` passed to the renderer. Ignored in underwater mode.
     - `under_water_render` - when set to `True`, enabled `renderer.render_underwater()` if it is provided by the renderer.
     - `seed` - seed for the random number generator.
@@ -30,18 +30,18 @@ A psuedo-random generator that creates random views from a `SplatRenderer`.
 Specifies the protocol that `BasicGenerator` expects from a renderer.
 ### Required contract
 - `splats['means']` - a non-empty collection of 3D gaussian centers with shape `(N, 3)` convertible via `torch.as_tensor()`
-- `render(c2w, K, width, height, bg_color)` - renders a single view inside a `torch.no_grad()` context.
+- `render(c2w, K, width, height, bg_color)` - renders a single view inside a `torch.no_grad()` context. Returns a tensor of shape `(3, H, W)`.
     - `c2w` - `(4, 4)` `float32` numpy camera-to-world matrix using the OpenCV convention
     - `K` - `(3, 3)` `float32` numpy pinhole intrinsics matrix.
     - `width` - output image width.
     - `height` - output image height.
     - `bg_color` - `(R, G, B)` background color in `[0.0, 1.0]`.
-### Optional capibilities
+### Optional capabilities
 - `approximate_world_up()` - normalized `(3,)` vector used to level the camera. When absent, `[0.0, 1.0, 0.0]` is used.
 - `dataset_cameras` - an array-like of shape `(M, 3)` specifying the COLMAP camera positions. Used to select the camera position for the sample. When absent, positions are sampled on a sphere around the target.
-- `render_underwater()` and `underwater_renderer` - invoked instead of `render()` when `under_water_render` is `True`.
+- `render_underwater(c2w, K, width, height)` and `water_renderer` - invoked instead of `render()` when `under_water_render` is `True`.
 
-# Example
+## Example
 The `WaterGsplatRenderer` in the below example is provided by the [gaussian-sampling](https://github.com/kn-spa-i-blsps/gaussian-sampling) repo.
 
 ```python
@@ -71,7 +71,7 @@ sampler = BasicSampler(
 result = sampler.sample(n=10)
 ```
 
-# Running tests
+## Running tests
 All unit tests use a mock renderer and do not require a GPU.
 ```bash
 uv sync
