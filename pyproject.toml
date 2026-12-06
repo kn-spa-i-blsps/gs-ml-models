@@ -24,3 +24,8 @@ anomaly = ["anomalib>=2.7.1,<2.8"]
 evaluate_simple_mlp = "gs_ml_models.splat_classifiers.simple_mlp.evaluate_full:main"
 evaluate_xgboost = "gs_ml_models.splat_classifiers.xgboost_baseline.evaluate:main"
 evaluate_dinov2 = "gs_ml_models.splat_classifiers.dinov2_mlp.evaluate:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
