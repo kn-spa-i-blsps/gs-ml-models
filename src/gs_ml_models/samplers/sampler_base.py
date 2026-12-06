@@ -2,7 +2,6 @@ import numpy as np
 import torch
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
 from typing import Any, Optional, Protocol
 from dataclasses import dataclass, field
 
@@ -26,10 +25,6 @@ class SamplerResult:
 
     good_images: list[SampleItem] = field(default_factory=list)
     rejected_images: list[SampleItem] = field(default_factory=list)
-
-    @property
-    def generated_count(self) -> int:
-        return self.total_generated
 
     @property
     def acceptance_rate(self) -> float:
