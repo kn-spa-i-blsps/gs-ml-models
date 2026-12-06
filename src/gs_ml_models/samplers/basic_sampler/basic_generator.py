@@ -20,9 +20,14 @@ class SplatRenderer(Protocol):
             bg_color: tuple[float, float, float] = ...
         ) -> torch.Tensor: ...
 
+def _to_cpu_float32_numpy(data: Any) -> np.ndarray:
+    if isinstance(data, torch.Tensor):
+        return data.detach().to(device='cpu', dtype=torch.float32).numpy()
+    return np.asarray(data, dtype=np.float32)
+
 class BasicGenerator():
     """
-    Generates pseudorandom renders from any renderer compatible with
+    Generates pseudo-random renders from any renderer compatible with
     a GsplatRenderer.
     """
 
@@ -34,7 +39,7 @@ class BasicGenerator():
         if callable(approx_fn):
             up = approx_fn()
             if up is not None:
-                up_arr = np.asarray(up, dtype=np.float32)
+                up_arr = _to_cpu_float32_numpy(up)
                 norm = float(np.linalg.norm(up_arr))
                 if norm > 1e-6:
                     return up_arr / norm
@@ -143,7 +148,7 @@ class BasicGenerator():
                              ' max_distance_ratio')
 
         if camera_jitter_ratio < 0.0:
-            raise ValueError('camera_jitter_ratio must be positive ('
+            raise ValueError('camera_jitter_ratio must be non-negative ('
                              f'{camera_jitter_ratio} provided)')
 
         self.renderer = renderer
@@ -159,13 +164,7 @@ class BasicGenerator():
         self.rng = np.random.default_rng(seed)
 
         # We move the splat geometry to the CPU.
-        self.means = (
-            torch.as_tensor(renderer.splats['means'])
-            .detach()
-            .cpu()
-            .numpy()
-            .astype(np.float32)
-        )
+        self.means = _to_cpu_float32_numpy(renderer.splats['means'])
 
         if self.means.shape[0] == 0:
             raise ValueError('No gaussians in renderer')
@@ -180,7 +179,7 @@ class BasicGenerator():
         # Get the COLMAP camera positions, if available.
         cams = getattr(renderer, 'dataset_cameras', None)
         self.dataset_cameras = (
-            np.asarray(cams, dtype=np.float32)
+            _to_cpu_float32_numpy(cams)
             if cams is not None and len(cams) > 0
             else None
         )

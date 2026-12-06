@@ -28,7 +28,7 @@ class SamplerResult:
 
     @property
     def acceptance_rate(self) -> float:
-        if self.total_generated == 0.0:
+        if self.total_generated == 0:
             return 0.0
 
         return float(len(self.good_images)) / float(self.total_generated)
