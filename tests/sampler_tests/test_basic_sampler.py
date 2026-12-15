@@ -88,7 +88,7 @@ class TestBasicSampler:
 
         for item in res.good_images:
             assert isinstance(item.image, torch.Tensor)
-            assert item.image.shape == (3, *STANDARD_SIZE)
+            assert item.image.shape == (3, 240, 320)
             assert item.image.dtype == torch.float32
 
         assert all(shape[1:] == (3, *STANDARD_SIZE) 

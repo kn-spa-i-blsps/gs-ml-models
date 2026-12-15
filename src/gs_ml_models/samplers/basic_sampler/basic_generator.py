@@ -207,6 +207,6 @@ class BasicGenerator():
             torch.as_tensor(img_hwc, dtype=torch.float32).permute(2, 0, 1).contiguous()
         )
 
-        metadata = {'c2w': c2w, 'K': self.K, 'target': target}
+        metadata = {'c2w': c2w, 'K': self.K.copy(), 'target': target}
 
         return img_chw, metadata

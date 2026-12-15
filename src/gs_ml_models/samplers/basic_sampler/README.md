@@ -3,15 +3,15 @@
 An implementation of a basic rejection sampler.
 - `BasicSampler(generator, model, threshold=0.5, batch_size=16, resize_mode='stretch')`
     - `generator` - a callable producing `(image, metadata)` pairs with `(3, H, W)` images.
-    - `model` - a classifier accepting a batch tensor of shape `(B, 3, H, W)` that returns per-image quality scores convertible to a 1D tensor of length `B`.
+    - `model` - a classifier accepting a batch tensor of shape `(B, 3, *STANDARD_SIZE)` that returns per-image quality scores convertible to a 1D tensor of length `B`.
     - `threshold` - the acceptance threshold that an image's quality must be higher or equal to in order to be classified as a good image.
     - `batch_size` - maximum number of images scored per `model.predict()` call.
-    - `resize_mode` - resizing strategy passed to `image_adapter.to_standard_size()` used to resize images of non-standard size (`'stretch'`, `'crop'` or `'pad'`).
+    - `resize_mode` - resizing strategy passed to `image_adapter.to_standard_size()` used to resize images of non-standard size for the classifier (`'stretch'`, `'crop'` or `'pad'`).
 - `sample(n, keep_rejected=False, max_attempts=None)`
     - `max_attempts` - an upper bound on the amount of images generated and evaluated. If `max_attempts` is `None`, it gets set to `20 * n` by default.
 
 ## BasicGenerator
-A psuedo-random generator that creates random views from a `SplatRenderer`.
+A pseudo-random generator that creates random views from a `SplatRenderer`.
 - `BasicGenerator(renderer, *, height=480, width=640, fov_deg=60.0, k_target_gaussians=3, min_distance_ratio=0.15, max_distance_ratio=0.5, camera_jitter_ratio=0.05, bg_color=(0.0, 0.0, 0.0), under_water_render=False, seed=None)`
     - `renderer` - an implementation of `SplatRenderer`.
     - `height` - the height of the output image.
@@ -30,7 +30,7 @@ A psuedo-random generator that creates random views from a `SplatRenderer`.
 Specifies the protocol that `BasicGenerator` expects from a renderer.
 ### Required contract
 - `splats['means']` - a non-empty collection of 3D gaussian centers with shape `(N, 3)` convertible via `torch.as_tensor()`
-- `render(c2w, K, width, height, bg_color)` - renders a single view inside a `torch.no_grad()` context. Returns a tensor of shape `(3, H, W)`.
+- `render(c2w, K, width, height, bg_color)` - renders a single view inside a `torch.no_grad()` context. Returns a tensor of shape `(H, W, 3)`.
     - `c2w` - `(4, 4)` `float32` numpy camera-to-world matrix using the OpenCV convention
     - `K` - `(3, 3)` `float32` numpy pinhole intrinsics matrix.
     - `width` - output image width.

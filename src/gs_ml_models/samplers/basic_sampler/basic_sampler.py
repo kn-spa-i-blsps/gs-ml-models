@@ -12,23 +12,34 @@ Modes = Literal['stretch', 'crop', 'pad']
 # The returned image should be of the shape (3, H, W).
 ImageGenerator = Callable[[], tuple[base.Image, base.Metadata]]
 
-# Prepares a single image for prediction by the model (converts it to a tensor
-# and resizes it to the standard size).
-def _prepare_image(raw_image: base.Image, mode: Modes) -> torch.Tensor:
+# Prepares a single image for prediction by the model. Returns the prepared image
+# in its original size and resized to the standard image size.
+def _prepare_image(
+        raw_image: base.Image, 
+        mode: Modes
+) -> tuple[torch.Tensor, torch.Tensor]:
     prepared_image = torch.as_tensor(raw_image).detach().cpu()
 
-    if raw_image.ndim != 3 or raw_image.shape[0] != 3:
+    if prepared_image.ndim != 3 or prepared_image.shape[0] != 3:
         raise ValueError('Expected image of shape (3, H, W), got '
                             f'{tuple(raw_image.shape)} instead.')
 
-    if (prepared_image.shape[1:] != image_adapter.STANDARD_SIZE or 
-        prepared_image.dtype != torch.float32):
+    # Convert prepared_image to torch.float32 if necessary.
+    if prepared_image.dtype != torch.float32:
+        if prepared_image.dtype == torch.uint8:
+            prepared_image = prepared_image.to(torch.float32) / 255.0
+        else:
+            prepared_image = prepared_image.to(torch.float32)
 
-        prepared_image = image_adapter.to_standard_size(prepared_image, 
+    if prepared_image.shape[1:] != image_adapter.STANDARD_SIZE:
+        resized_image = image_adapter.to_standard_size(prepared_image, 
                                                         mode=mode,
                                                         to_float=True)
+    else:
+        resized_image = prepared_image
 
-    return prepared_image
+
+    return prepared_image, resized_image
 
 class BasicSampler(base.SamplerBase):
     def __init__(
@@ -41,7 +52,7 @@ class BasicSampler(base.SamplerBase):
     ):
         super().__init__(model)
 
-        if (batch_size <= 0):
+        if batch_size <= 0:
             raise ValueError(f'batch_size must be positive ({batch_size}'
                              ' provided)')
 
@@ -70,25 +81,32 @@ class BasicSampler(base.SamplerBase):
 
         while len(good_images) < n and total_generated < max_attempts:
             current_batch_size = min(self.batch_size, max_attempts - total_generated)
-            images: list[torch.Tensor] = []
+            resized_images: list[torch.Tensor] = []
+            original_images: list[torch.Tensor] = []
             metas: list[base.Metadata] = []
             
-            for i in range(current_batch_size):
+            for _ in range(current_batch_size):
                 image, metadata = self.generator()
-                images.append(_prepare_image(image, self.resize_mode))
+
+                original_image, resized_image = _prepare_image(image, self.resize_mode)
+                resized_images.append(resized_image)
+                original_images.append(original_image)
+
                 metas.append(metadata)
 
-            batch = torch.stack(images, dim=0)
+            batch = torch.stack(resized_images, dim=0)
 
-            scores = self.model.predict(batch)
-            scores = torch.as_tensor(scores).flatten()
+            with torch.no_grad():
+                scores = self.model.predict(batch)
+
+            scores = torch.as_tensor(scores).detach().cpu().flatten()
 
             if scores.shape[0] != current_batch_size:
                 raise ValueError(f'Model returned invalid number of results ('
                                  f'{scores.shape[0]} when {current_batch_size}'
                                  f' was expected).')
 
-            for image, meta, score in zip(images, metas, scores):
+            for image, meta, score in zip(original_images, metas, scores):
                 total_generated += 1
 
                 if score >= self.threshold:
