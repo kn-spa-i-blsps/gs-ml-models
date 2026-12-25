@@ -1,0 +1,1 @@
+"""ResNet binary quality classifier."""
