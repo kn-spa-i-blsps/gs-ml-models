@@ -50,7 +50,7 @@ CONFIGS = [
 
 ]
 
-LABELS = "trainig_suitable"
+LABELS = "training_suitable"
 # There are 3 available methods of treating ambigous images while
 # computing f1 score: treating as suitable, unsuitable or ignoring 
 # ambigous images.

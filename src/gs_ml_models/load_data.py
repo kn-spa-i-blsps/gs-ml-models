@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import torch
 from PIL import Image
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 
 from . import TORCH_DEVICE
 
@@ -70,3 +71,104 @@ def load_images_torch(
 # Binary labels API
 def load_binary_labels_csv(path="data/binary_labels.csv") -> pd.DataFrame: 
     return load_labels_csv(path)
+
+
+class BinaryImageDataset(Dataset):
+    """Load labelled images lazily from ``image_dir/<set>/<id>``."""
+
+    def __init__(self, rows: pd.DataFrame, image_dir, label_column):
+        self.rows = rows.reset_index(drop=True)
+        self.image_dir = Path(image_dir)
+        self.label_column = label_column
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, index):
+        row = self.rows.iloc[index]
+        path = self.image_dir / str(row['set']) / str(row['id'])
+        with Image.open(path) as image:
+            pixels = np.array(image.convert('RGB'), dtype=np.uint8)
+        if pixels.shape != (480, 640, 3):
+            raise ValueError(f'{path}: expected an image of size 640x480, got {pixels.shape}')
+        image = torch.from_numpy(pixels).permute(2, 0, 1).float().div_(255)
+        return image, torch.tensor(float(row[self.label_column]), dtype=torch.float32)
+
+
+def load_fair_binary_batches(
+    labels_path='data/binary_labels.csv',
+    image_dir='data/classification_data',
+    *,
+    scenes=None,
+    label_column='training_suitable',
+    batch_size=16,
+    samples_per_epoch=None,
+    seed=0,
+    num_workers=0,
+):
+    """Return a DataLoader sampling scenes and their available labels equally.
+
+    Labels must be 0, 0.5, or 1. Sampling is with replacement: each draw
+    chooses a scene uniformly, then one of its present label values uniformly,
+    then an image in that group uniformly. Consequently balance is in
+    expectation, not guaranteed per batch or epoch. An absent label in a scene
+    cannot be sampled; global label proportions may therefore be unequal.
+    The seed controls a generator that advances across iterations/epochs.
+    """
+    if batch_size <= 0 or num_workers < 0:
+        raise ValueError('batch_size must be positive and num_workers non-negative')
+    if not label_column:
+        raise ValueError('Specify label_column for the binary quality labels')
+    rows = pd.read_csv(labels_path)
+    missing = {'set', 'id', label_column} - set(rows.columns)
+    if missing:
+        raise ValueError(f'Missing CSV columns: {sorted(missing)}')
+    if rows[['set', 'id', label_column]].isna().any().any():
+        raise ValueError('Scene, image ID, and label must not be missing')
+    if scenes is not None:
+        scenes = list(scenes)
+        missing_scenes = set(scenes) - set(rows['set'])
+        if missing_scenes:
+            raise ValueError(f'Scenes absent from labels: {sorted(missing_scenes)}')
+        rows = rows[rows['set'].isin(scenes)].copy()
+    if rows.empty:
+        raise ValueError('No images selected')
+    if rows.duplicated(['set', 'id']).any():
+        raise ValueError('Duplicate (set, id) rows')
+    rows[label_column] = pd.to_numeric(rows[label_column], errors='raise')
+    if not rows[label_column].isin([0, 0.5, 1]).all():
+        raise ValueError('Binary labels must be 0, 0.5, or 1')
+    group_size = rows.groupby(['set', label_column])[label_column].transform('size')
+    groups_per_scene = rows.groupby('set')[label_column].transform('nunique')
+    weights = 1.0 / (group_size * groups_per_scene)
+    dataset = BinaryImageDataset(rows, image_dir, label_column)
+    if samples_per_epoch is None:
+        samples_per_epoch = len(dataset)
+    if not isinstance(samples_per_epoch, int) or isinstance(samples_per_epoch, bool) or samples_per_epoch <= 0:
+        raise ValueError('samples_per_epoch must be a positive integer')
+    generator = torch.Generator().manual_seed(seed)
+    sampler = WeightedRandomSampler(weights.to_numpy(copy=True), samples_per_epoch, replacement=True, generator=generator)
+    return DataLoader(dataset, batch_size=batch_size, sampler=sampler, num_workers=num_workers)
+
+
+class ValidationImageDataset(Dataset):
+    """Images in good/bad/very_bad scene folders, with binary targets."""
+
+    def __init__(self, root):
+        from .validation.evaluate import discover
+        self.items = discover(root)
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, index):
+        from .image_adapter import to_standard_size
+        path, category, _ = self.items[index]
+        with Image.open(path) as image:
+            pixels = torch.from_numpy(np.array(image.convert('RGB'))).permute(2, 0, 1)
+        return to_standard_size(pixels, mode='crop', to_float=True), torch.tensor(float(category == 'good'))
+
+
+def load_binary_validation_batches(root='data/validation_set', *, batch_size=16, num_workers=0):
+    """Load every validation image once, without resampling."""
+    return DataLoader(ValidationImageDataset(root), batch_size=batch_size, num_workers=num_workers)
