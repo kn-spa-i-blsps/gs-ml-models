@@ -14,6 +14,7 @@ from gs_ml_models.image_adapter import to_standard_size
 CATEGORIES = ("good", "bad", "very_bad")
 MODEL_CLASSES = {
     "simple-cnn": ("gs_ml_models.binary_splat_classifiers.simple_cnn.model", "SimpleCNNClassifier"),
+    "resnet18": ("gs_ml_models.binary_splat_classifiers.resnet.model", "ResNetBinaryClassifier"),
 }
 
 
@@ -114,6 +115,9 @@ def render_report(report):
         f"- Overall accuracy: {percent(aggregate['accuracy'])} ({aggregate['count']} images)",
         f"- False positive rate: {percent(aggregate['false_positive_rate'])} "
         f"({aggregate['bad_accepted']}/{aggregate['bad_and_very_bad']} bad or very bad images accepted)",
+        *[f"- {label} acceptance rate: {percent(aggregate['categories'][category]['acceptance_rate'])} "
+          f"({aggregate['categories'][category]['accepted']}/{aggregate['categories'][category]['count']} accepted)"
+          for category, label in (('bad', 'Bad'), ('very_bad', 'Very bad'))],
         f"- False negative rate: {percent(aggregate['false_negative_rate'])} "
         f"({aggregate['good_rejected']}/{aggregate['good']} good images rejected)", '',
         '## Accuracy by scene and category', '',
@@ -139,7 +143,7 @@ def main():
     parser.add_argument('--threshold', type=float, nargs='+', required=True, help='One or more minimum quality scores for acceptance')
     parser.add_argument('--batch-size', type=int, default=8)
     parser.add_argument('--resize', choices=('crop', 'pad', 'stretch'), default='crop')
-    parser.add_argument('--device', default=None, help='Device passed to load(); simple-cnn defaults to cpu')
+    parser.add_argument('--device', default=None, help='Device passed to load(); built-in models default to cpu')
     args = parser.parse_args()
     if any(not 0 <= threshold <= 1 for threshold in args.threshold) or args.batch_size < 1:
         parser.error('thresholds must be in [0, 1] and batch size must be positive')
@@ -169,7 +173,9 @@ def main():
         config = {**vars(args), 'threshold': threshold, 'load_kwargs': load_kwargs}
         report = {'config': config, 'decision_rule': 'quality >= threshold',
                   'aggregate': summarize(threshold_rows), 'scenes': {scene: summarize([r for r in threshold_rows if r['scene'] == scene]) for scene in scenes}}
-        comparison.append({'threshold': threshold, **{key: report['aggregate'][key] for key in ('accuracy', 'false_positive_rate', 'false_negative_rate')}})
+        comparison.append({'threshold': threshold, **{key: report['aggregate'][key] for key in ('accuracy', 'false_positive_rate', 'false_negative_rate')},
+                           'bad_acceptance_rate': report['aggregate']['categories']['bad']['acceptance_rate'],
+                           'very_bad_acceptance_rate': report['aggregate']['categories']['very_bad']['acceptance_rate']})
         destination = out if len(args.threshold) == 1 else out / f'threshold_{threshold}'
         destination.mkdir(parents=True, exist_ok=True)
         (destination / 'summary.json').write_text(json.dumps(report, indent=2) + '\n')

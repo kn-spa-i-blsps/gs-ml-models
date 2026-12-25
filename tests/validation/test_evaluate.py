@@ -55,6 +55,8 @@ class EvaluationTests(unittest.TestCase):
             report = render_report({'config': {'model': 'simple-cnn', 'checkpoint': 'model.pt', 'threshold': 0.5, 'resize': 'crop'}, 'decision_rule': 'quality >= threshold', 'aggregate': result, 'scenes': {'scene': result}})
             self.assertIn('| scene | 100.0% (1/1) | 0.0% (0/1) | 100.0% (1/1) |', report)
             self.assertIn('False positive rate: 50.0%', report)
+            self.assertIn('Bad acceptance rate: 100.0% (1/1 accepted)', report)
+            self.assertIn('Very bad acceptance rate: 0.0% (0/1 accepted)', report)
 
     def test_rejects_non_binary_scores_and_missing_class(self):
         with tempfile.TemporaryDirectory() as tmp:

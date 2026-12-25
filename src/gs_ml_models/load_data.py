@@ -166,7 +166,7 @@ class ValidationImageDataset(Dataset):
         path, category, _ = self.items[index]
         with Image.open(path) as image:
             pixels = torch.from_numpy(np.array(image.convert('RGB'))).permute(2, 0, 1)
-        return to_standard_size(pixels, mode='crop', to_float=True), torch.tensor(float(category == 'good'))
+        return to_standard_size(pixels, mode='crop', to_float=True), torch.tensor(float(category == 'good')), category
 
 
 def load_binary_validation_batches(root='data/validation_set', *, batch_size=16, num_workers=0):

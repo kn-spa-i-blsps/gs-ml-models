@@ -15,6 +15,7 @@ MODELS = {
     'dinov2': ('gs_ml_models.splat_classifiers.dinov2_mlp.model', 'DinoV2DefectClassifier', 'defects'),
     'xgboost': ('gs_ml_models.splat_classifiers.xgboost_baseline.model', 'XGBoostDefectClassifier', 'defects'),
     'simple-cnn': ('gs_ml_models.binary_splat_classifiers.simple_cnn.model', 'SimpleCNNClassifier', 'quality'),
+    'resnet18': ('gs_ml_models.binary_splat_classifiers.resnet.model', 'ResNetBinaryClassifier', 'quality'),
 }
 DEFECT_LABELS = ['edge_fraction', 'visgauss_fraction', 'blur_fraction', 'unreal_fraction']
 
@@ -55,13 +56,15 @@ def main():
     parser.add_argument('--device', choices=('cpu', 'cuda'), default='cuda')
     parser.add_argument('--seed', type=int, default=0)
     parser.add_argument('--model-kwargs', default='{}', help='JSON object of model constructor arguments')
-    parser.add_argument('--samples-per-epoch', type=int, help='Number of fair draws per epoch for simple-cnn')
-    parser.add_argument('--num-workers', type=int, default=0, help='Image loading workers for simple-cnn')
-    parser.add_argument('--validation-data', default='data/validation_set', help='Validation folder for simple-cnn model selection')
+    parser.add_argument('--samples-per-epoch', type=int, help='Number of fair draws per epoch for binary models')
+    parser.add_argument('--num-workers', type=int, default=0, help='Image loading workers for binary models')
+    parser.add_argument('--validation-data', default='data/validation_set', help='Validation folder for binary model selection')
     args = parser.parse_args()
     output = Path(args.output)
     if output.exists():
         parser.error(f'output already exists: {output}')
+    category_outputs = {category: output.with_name(f'{output.stem}.{category}{output.suffix}')
+                        for category in ('good', 'bad', 'very_bad')}
     try:
         kwargs = json.loads(args.model_kwargs)
     except json.JSONDecodeError as exc:
@@ -69,6 +72,10 @@ def main():
     if not isinstance(kwargs, dict):
         parser.error('--model-kwargs must be a JSON object')
     module, name, kind = MODELS[args.model]
+    if kind == 'quality':
+        existing = [path for path in category_outputs.values() if path.exists()]
+        if existing:
+            parser.error(f'checkpoint already exists: {existing[0]}')
     if args.model != 'xgboost':
         if 'device' in kwargs:
             parser.error('specify device using --device')
@@ -78,8 +85,8 @@ def main():
     elif args.device == 'cuda':
         print('XGBoost baseline uses its own CPU configuration; --device applies to Torch models.')
     labels = args.labels or ('data/binary_labels.csv' if kind == 'quality' else 'data/splatdata.csv')
-    if args.model != 'simple-cnn' and (args.samples_per_epoch is not None or args.num_workers != 0):
-        parser.error('--samples-per-epoch and --num-workers are supported for simple-cnn only')
+    if kind != 'quality' and (args.samples_per_epoch is not None or args.num_workers != 0):
+        parser.error('--samples-per-epoch and --num-workers are supported for binary models only')
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     if torch.cuda.is_available():
@@ -90,7 +97,7 @@ def main():
         kwargs.setdefault('random_state', args.seed)
     model = getattr(importlib.import_module(module), name)(**kwargs)
     print(f'Loading scenes {args.scenes} from {labels}...')
-    if args.model == 'simple-cnn':
+    if kind == 'quality':
         loader = load_fair_binary_batches(
             labels, args.images, scenes=args.scenes, label_column=args.label_column,
             batch_size=model.batch_size, samples_per_epoch=args.samples_per_epoch,
@@ -98,8 +105,18 @@ def main():
         )
         print(f'Training one {args.model} model with {len(loader.sampler)} fair samples per epoch.')
         validation = load_binary_validation_batches(args.validation_data, batch_size=model.batch_size, num_workers=args.num_workers)
+        present = {category for _, category, _ in validation.dataset.items}
+        missing = {'good', 'bad', 'very_bad'} - present
+        if missing:
+            parser.error(f'validation set has no images for: {", ".join(sorted(missing))}')
         print(f'Validating on {len(validation.dataset)} images after each epoch.')
-        model.fit_loader(loader, validation)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        def save_best(category, epoch, loss):
+            path = output if category == 'overall' else category_outputs[category]
+            model.save(path)
+            print(f'Saved best {category} checkpoint: {path} (epoch {epoch}, loss {loss:.4f})', flush=True)
+
+        model.fit_loader(loader, validation, checkpoint_callback=save_best)
     else:
         X, y = load_training_data(labels, args.images, args.scenes, DEFECT_LABELS)
         print(f'Training one {args.model} model on {len(X)} images.')

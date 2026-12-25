@@ -108,17 +108,18 @@ class SimpleCNNClassifier:
         loader = DataLoader(dataset, batch_size=self.batch_size, shuffle=True)
         self.train_loader(loader)
 
-    def fit_loader(self, loader, validation_loader=None) -> None:
+    def fit_loader(self, loader, validation_loader=None, checkpoint_callback=None) -> None:
         """Train from scratch using batches of images and quality labels."""
         self._reset()
-        self.train_loader(loader, validation_loader)
+        self.train_loader(loader, validation_loader, checkpoint_callback)
 
-    def train_loader(self, loader, validation_loader=None) -> None:
+    def train_loader(self, loader, validation_loader=None, checkpoint_callback=None) -> None:
         """Continue training using batches from a reusable data loader."""
         best_loss = float('inf')
         best_state = None
         best_optimizer = None
         best_epoch = None
+        best_categories = {}
         for epoch in range(1, self.epochs + 1):
             self.net.train()
             total_loss = 0.0
@@ -140,21 +141,39 @@ class SimpleCNNClassifier:
             if validation_loader is not None:
                 self.net.eval()
                 val_loss, val_count = 0.0, 0
+                category_losses = {}
                 with torch.no_grad():
-                    for data, target in validation_loader:
+                    for batch in validation_loader:
+                        data, target = batch[:2]
                         data, target = data.to(self.device), target.to(self.device)
-                        val_loss += F.mse_loss(self.net(data), target, reduction='sum').item()
+                        losses = F.mse_loss(self.net(data), target, reduction='none')
+                        val_loss += losses.sum().item()
                         val_count += len(data)
+                        if len(batch) == 3:
+                            for category, loss in zip(batch[2], losses.detach().cpu().reshape(-1)):
+                                total, count = category_losses.get(category, (0.0, 0))
+                                category_losses[category] = (total + loss.item(), count + 1)
                 if val_count == 0:
                     raise ValueError('Validation loader yielded no examples')
                 val_loss /= val_count
                 if not math.isfinite(val_loss):
                     raise ValueError('Validation loss is not finite')
                 message += f", validation loss: {val_loss:.4f}"
+                for category in ('good', 'bad', 'very_bad'):
+                    if category in category_losses:
+                        total, category_count = category_losses[category]
+                        category_loss = total / category_count
+                        message += f", {category}: {category_loss:.4f}"
+                        if category_loss < best_categories.get(category, float('inf')):
+                            best_categories[category] = category_loss
+                            if checkpoint_callback is not None:
+                                checkpoint_callback(category, epoch, category_loss)
                 if val_loss < best_loss:
                     best_loss, best_epoch = val_loss, epoch
                     best_state = copy.deepcopy(self.net.state_dict())
                     best_optimizer = copy.deepcopy(self.optimizer.state_dict())
+                    if checkpoint_callback is not None:
+                        checkpoint_callback('overall', epoch, val_loss)
             print(message, flush=True)
         if best_state is not None:
             self.net.load_state_dict(best_state)
