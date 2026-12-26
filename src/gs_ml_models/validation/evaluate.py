@@ -15,6 +15,7 @@ CATEGORIES = ("good", "bad", "very_bad")
 MODEL_CLASSES = {
     "simple-cnn": ("gs_ml_models.binary_splat_classifiers.simple_cnn.model", "SimpleCNNClassifier"),
     "resnet18": ("gs_ml_models.binary_splat_classifiers.resnet.model", "ResNetBinaryClassifier"),
+    "resnet50": ("gs_ml_models.binary_splat_classifiers.resnet.model", "ResNet50BinaryClassifier"),
 }
 
 

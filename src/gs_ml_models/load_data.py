@@ -73,13 +73,35 @@ def load_binary_labels_csv(path="data/binary_labels.csv") -> pd.DataFrame:
     return load_labels_csv(path)
 
 
+class BinaryTrainingAugmentation:
+    """Apply flips, mild zoom and Gaussian noise to a float RGB image."""
+
+    def __call__(self, image):
+        if torch.rand(()) < 0.5:
+            image = image.flip(-1)
+        if torch.rand(()) < 0.5:
+            image = image.flip(-2)
+        height, width = image.shape[-2:]
+        scale = 0.9 + 0.1 * torch.rand(()).item()
+        crop_height, crop_width = round(height * scale), round(width * scale)
+        top = torch.randint(height - crop_height + 1, ()).item()
+        left = torch.randint(width - crop_width + 1, ()).item()
+        image = image[:, top:top + crop_height, left:left + crop_width]
+        image = torch.nn.functional.interpolate(
+            image.unsqueeze(0), size=(height, width), mode='bilinear',
+            align_corners=False, antialias=True,
+        ).squeeze(0)
+        return (image + 0.01 * torch.randn_like(image)).clamp(0, 1)
+
+
 class BinaryImageDataset(Dataset):
     """Load labelled images lazily from ``image_dir/<set>/<id>``."""
 
-    def __init__(self, rows: pd.DataFrame, image_dir, label_column):
+    def __init__(self, rows: pd.DataFrame, image_dir, label_column, transform=None):
         self.rows = rows.reset_index(drop=True)
         self.image_dir = Path(image_dir)
         self.label_column = label_column
+        self.transform = transform
 
     def __len__(self):
         return len(self.rows)
@@ -92,6 +114,8 @@ class BinaryImageDataset(Dataset):
         if pixels.shape != (480, 640, 3):
             raise ValueError(f'{path}: expected an image of size 640x480, got {pixels.shape}')
         image = torch.from_numpy(pixels).permute(2, 0, 1).float().div_(255)
+        if self.transform is not None:
+            image = self.transform(image)
         return image, torch.tensor(float(row[self.label_column]), dtype=torch.float32)
 
 
@@ -105,6 +129,7 @@ def load_fair_binary_batches(
     samples_per_epoch=None,
     seed=0,
     num_workers=0,
+    augment=False,
 ):
     """Return a DataLoader sampling scenes and their available labels equally.
 
@@ -141,14 +166,15 @@ def load_fair_binary_batches(
     group_size = rows.groupby(['set', label_column])[label_column].transform('size')
     groups_per_scene = rows.groupby('set')[label_column].transform('nunique')
     weights = 1.0 / (group_size * groups_per_scene)
-    dataset = BinaryImageDataset(rows, image_dir, label_column)
+    dataset = BinaryImageDataset(rows, image_dir, label_column, BinaryTrainingAugmentation() if augment else None)
     if samples_per_epoch is None:
         samples_per_epoch = len(dataset)
     if not isinstance(samples_per_epoch, int) or isinstance(samples_per_epoch, bool) or samples_per_epoch <= 0:
         raise ValueError('samples_per_epoch must be a positive integer')
     generator = torch.Generator().manual_seed(seed)
     sampler = WeightedRandomSampler(weights.to_numpy(copy=True), samples_per_epoch, replacement=True, generator=generator)
-    return DataLoader(dataset, batch_size=batch_size, sampler=sampler, num_workers=num_workers)
+    worker_generator = torch.Generator().manual_seed(seed)
+    return DataLoader(dataset, batch_size=batch_size, sampler=sampler, num_workers=num_workers, generator=worker_generator)
 
 
 class ValidationImageDataset(Dataset):

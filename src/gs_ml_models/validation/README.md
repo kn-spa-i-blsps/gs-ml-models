@@ -18,6 +18,18 @@ uses the same fair sampling and validation-based checkpoint selection described
 below. Reduce `batch_size` if GPU memory is insufficient. Model performance
 must be measured; pretrained weights do not guarantee an improvement.
 
+Add `--augment` to the training command to independently flip horizontally and
+vertically (50% each), randomly crop to 90–100% of each image dimension and
+resize back, and add Gaussian noise (standard deviation 0.01 on a 0–1 scale).
+Augmentation is applied only to training images; validation is unchanged. Check
+examples: cropping can remove a defect, and noise may change image quality.
+Omit the flag for an unaugmented baseline.
+
+To train a larger ResNet-50 for 30 epochs, use the same command with
+`--model resnet50 --output models/resnet50.pt` and set `"epochs":30` in
+`--model-kwargs`. ResNet-50 uses more GPU memory; reduce the batch size if
+needed. Use `--model resnet50` when evaluating its checkpoint.
+
 For binary quality classification, train the CNN using its fair loader:
 
 ```bash
@@ -56,7 +68,7 @@ uv run python -m gs_ml_models.validation.evaluate --model simple-cnn \
   --checkpoint path/to/model.pt --threshold 0.25 0.5 0.75 --output results/validation
 ```
 
-The built-in model aliases are `simple-cnn` and `resnet18`; the checkpoint must be produced by
+The built-in model aliases are `simple-cnn`, `resnet18`, and `resnet50`; the checkpoint must be produced by
 the model's `save()` method.
 New models can be loaded without changing the evaluator:
 
