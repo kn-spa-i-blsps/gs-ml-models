@@ -1,15 +1,24 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import pandas as pd
 import torch
 from PIL import Image
 
-from gs_ml_models.load_data import load_fair_binary_batches
+from gs_ml_models.load_data import BinaryTrainingAugmentation, load_fair_binary_batches
 
 
 class FairLoaderTests(unittest.TestCase):
+    def test_horizontal_and_vertical_flips_preserve_pixels_and_range(self):
+        image = torch.arange(24, dtype=torch.float32).reshape(3, 2, 4) / 23
+        # Flip both axes, choose a full-size crop, and disable noise.
+        with patch('torch.rand', side_effect=[torch.tensor(0.0), torch.tensor(0.0), torch.tensor(1.0)]), \
+             patch('torch.randn_like', return_value=torch.zeros_like(image)):
+            augmented = BinaryTrainingAugmentation()(image)
+        torch.testing.assert_close(augmented, image.flip((-1, -2)))
+
     def test_weights_labels_and_reproducibility(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -16,6 +16,7 @@ MODELS = {
     'xgboost': ('gs_ml_models.splat_classifiers.xgboost_baseline.model', 'XGBoostDefectClassifier', 'defects'),
     'simple-cnn': ('gs_ml_models.binary_splat_classifiers.simple_cnn.model', 'SimpleCNNClassifier', 'quality'),
     'resnet18': ('gs_ml_models.binary_splat_classifiers.resnet.model', 'ResNetBinaryClassifier', 'quality'),
+    'resnet50': ('gs_ml_models.binary_splat_classifiers.resnet.model', 'ResNet50BinaryClassifier', 'quality'),
 }
 DEFECT_LABELS = ['edge_fraction', 'visgauss_fraction', 'blur_fraction', 'unreal_fraction']
 
@@ -59,6 +60,7 @@ def main():
     parser.add_argument('--samples-per-epoch', type=int, help='Number of fair draws per epoch for binary models')
     parser.add_argument('--num-workers', type=int, default=0, help='Image loading workers for binary models')
     parser.add_argument('--validation-data', default='data/validation_set', help='Validation folder for binary model selection')
+    parser.add_argument('--augment', action='store_true', help='Apply flips, mild zoom and noise to binary training images')
     args = parser.parse_args()
     output = Path(args.output)
     if output.exists():
@@ -85,8 +87,8 @@ def main():
     elif args.device == 'cuda':
         print('XGBoost baseline uses its own CPU configuration; --device applies to Torch models.')
     labels = args.labels or ('data/binary_labels.csv' if kind == 'quality' else 'data/splatdata.csv')
-    if kind != 'quality' and (args.samples_per_epoch is not None or args.num_workers != 0):
-        parser.error('--samples-per-epoch and --num-workers are supported for binary models only')
+    if kind != 'quality' and (args.samples_per_epoch is not None or args.num_workers != 0 or args.augment):
+        parser.error('--samples-per-epoch, --num-workers and --augment are supported for binary models only')
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     if torch.cuda.is_available():
@@ -101,7 +103,7 @@ def main():
         loader = load_fair_binary_batches(
             labels, args.images, scenes=args.scenes, label_column=args.label_column,
             batch_size=model.batch_size, samples_per_epoch=args.samples_per_epoch,
-            seed=args.seed, num_workers=args.num_workers,
+            seed=args.seed, num_workers=args.num_workers, augment=args.augment,
         )
         print(f'Training one {args.model} model with {len(loader.sampler)} fair samples per epoch.')
         validation = load_binary_validation_batches(args.validation_data, batch_size=model.batch_size, num_workers=args.num_workers)
